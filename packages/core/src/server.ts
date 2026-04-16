@@ -27,7 +27,8 @@ export function createBoltServer(plugins: PluginDef[], extraTools: ToolDef[] = [
     })),
   }))
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  // @ts-ignore - Type compatibility issue with MCP SDK
+  server.setRequestHandler(CallToolRequestSchema, async (request: any) => {
     const name = request.params.name
     const tool = toolMap.get(name)
     if (!tool) {

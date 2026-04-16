@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { parseCommand } from "@cyberstrike-io/bolt/executor"
-import type { PluginDef, ToolContext, ToolResult } from "@cyberstrike-io/bolt"
+import { parseCommand } from "../../../core/src/executor.js"
+import type { PluginDef, ToolContext, ToolResult } from "../../../core/src/types.js"
 
 const runCommand = {
   name: "run_command",

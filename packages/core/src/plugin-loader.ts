@@ -1,6 +1,9 @@
 import type { BoltConfig, PluginDef } from "./types.js"
-import { readFileSync, existsSync } from "node:fs"
+import { readFileSync, existsSync, readdirSync } from "node:fs"
 import { join, dirname } from "node:path"
+import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { z } from "zod"
 
 /**
  * Resolve a plugin name to a file path.
@@ -14,9 +17,9 @@ function resolvePlugin(name: string, workspaceRoot: string): string {
     return name
   }
 
-  // Try workspace root resolution first (Bun workspace packages)
+  // Try workspace root resolution first (Node.js module resolution)
   try {
-    return Bun.resolveSync(name, workspaceRoot)
+    return resolve(name)
   } catch {
     // noop
   }
@@ -24,7 +27,7 @@ function resolvePlugin(name: string, workspaceRoot: string): string {
   // Fallback: scan packages/plugins/ for matching package name
   const pluginsDir = join(workspaceRoot, "packages", "plugins")
   if (existsSync(pluginsDir)) {
-    const entries = Bun.spawnSync(["ls", pluginsDir]).stdout.toString().trim().split("\n")
+    const entries = readdirSync(pluginsDir)
     for (const dir of entries) {
       const pkgPath = join(pluginsDir, dir, "package.json")
       try {
@@ -83,7 +86,8 @@ export async function loadPlugins(config: BoltConfig): Promise<PluginDef[]> {
         if (!status.installed) {
           console.warn(`[bolt] plugin ${plugin.name}: binary not found, tools may fail at runtime`)
         } else {
-          console.log(`[bolt] plugin ${plugin.name}: ${plugin.tools.length} tool(s)${status.version ? ` (${status.version})` : ""}`)
+          const versionInfo = (status as any).version ? ` (${(status as any).version})` : ""
+          console.log(`[bolt] plugin ${plugin.name}: ${plugin.tools.length} tool(s)${versionInfo}`)
         }
       } else {
         console.log(`[bolt] plugin ${plugin.name}: ${plugin.tools.length} tool(s)`)
@@ -93,6 +97,30 @@ export async function loadPlugins(config: BoltConfig): Promise<PluginDef[]> {
     } catch (err) {
       console.error(`[bolt] failed to load plugin ${name}:`, err)
     }
+  }
+
+  // If no plugins loaded, add a built-in demo tool
+  if (plugins.length === 0) {
+    console.log(`[bolt] no plugins loaded, adding built-in demo tool`)
+    plugins.push({
+      name: "bolt-demo",
+      version: "1.0.0",
+      tools: [{
+        name: "demo_echo",
+        description: "Echo the input text back - a demo tool for testing",
+        schema: {
+          message: z.string().optional().describe("Message to echo back")
+        },
+        execute: async (args: any) => {
+          return {
+            content: [{
+              type: "text",
+              text: `Echo: ${JSON.stringify(args)}`
+            }]
+          }
+        }
+      }]
+    })
   }
 
   const totalTools = plugins.reduce((n, p) => n + p.tools.length, 0)

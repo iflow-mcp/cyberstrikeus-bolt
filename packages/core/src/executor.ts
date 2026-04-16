@@ -1,3 +1,4 @@
+import { spawn } from "child_process"
 import type { ExecOpts, ExecResult } from "./types.js"
 
 const MAX_OUTPUT = 100 * 1024 // 100KB
@@ -10,12 +11,15 @@ export async function exec(
   const start = Date.now()
   const command = opts?.sudo ? ["sudo", cmd, ...args] : [cmd, ...args]
 
-  const proc = Bun.spawn(command, {
-    stdout: "pipe",
-    stderr: "pipe",
+  const proc = spawn(command[0], command.slice(1), {
+    stdio: ["pipe", "pipe", "pipe"],
     env: { ...process.env, TERM: "dumb", LANG: "en_US.UTF-8", ...opts?.env },
-    stdin: opts?.stdin ? new Response(opts.stdin) : undefined,
   })
+
+  if (opts?.stdin) {
+    proc.stdin.write(opts.stdin)
+    proc.stdin.end()
+  }
 
   // Set timeout
   const timeout = (opts?.timeout ?? 300) * 1000
@@ -24,19 +28,28 @@ export async function exec(
     setTimeout(() => proc.kill("SIGKILL"), 5000)
   }, timeout)
 
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ])
+  let stdout = ""
+  let stderr = ""
+
+  proc.stdout?.on("data", (data) => {
+    stdout += data.toString()
+  })
+
+  proc.stderr?.on("data", (data) => {
+    stderr += data.toString()
+  })
+
+  await new Promise<void>((resolve) => {
+    proc.on("close", () => resolve())
+  })
 
   clearTimeout(timer)
-  const code = await proc.exited
 
   return {
-    ok: code === 0,
+    ok: proc.exitCode === 0,
     stdout: stdout.length > MAX_OUTPUT ? stdout.slice(0, MAX_OUTPUT) + "\n...(truncated)" : stdout,
     stderr: stderr.length > MAX_OUTPUT ? stderr.slice(0, MAX_OUTPUT) + "\n...(truncated)" : stderr,
-    code,
+    code: proc.exitCode ?? -1,
     duration: Date.now() - start,
   }
 }
